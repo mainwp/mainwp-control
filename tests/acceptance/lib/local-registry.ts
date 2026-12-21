@@ -3,17 +3,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { CommandRunner } from './commands.js';
-
-interface PackedDependency {
-  name: string;
-  version: string;
-  filename: string;
-  shasum: string;
-  integrity: string;
-}
+import { parseNpmPackOutput, type NpmPackResult } from './npm-pack-output.js';
 
 interface RegistryVersion {
-  packed: PackedDependency;
+  packed: NpmPackResult;
   packageJson: Record<string, unknown>;
 }
 
@@ -57,7 +50,7 @@ export async function startLocalDependencyRegistry(
     ],
     repoRoot
   );
-  const packed = JSON.parse(packedResult.stdout) as PackedDependency[];
+  const packed = parseNpmPackOutput(packedResult.stdout);
   const packageMetadata = new Map<string, Record<string, unknown>>();
   for (const packagePath of packagePaths) {
     const packageJson = JSON.parse(

@@ -44,7 +44,7 @@ Before you start, make sure you have:
 
 - **MainWP Dashboard 6 or later**, installed and running on a WordPress site you control
 - **WordPress admin access** to that Dashboard site (you need to create an Application Password)
-- **Node.js 20 or later** on the machine where you will run MainWP Control (your laptop, a server, a CI runner, etc.)
+- **Node.js 20.18.1 or later** on the machine where you will run MainWP Control (your laptop, a server, a CI runner, etc.)
 
 If you are not sure whether Node.js is installed, open a terminal and run:
 
@@ -55,10 +55,10 @@ node --version
 You should see something like:
 
 ```
-v20.11.0
+v20.18.1
 ```
 
-If you get "command not found" or a version below 20, install Node.js from [https://nodejs.org](https://nodejs.org). Download the LTS version and follow the installer.
+If you get "command not found" or a version below 20.18.1, install Node.js from [https://nodejs.org](https://nodejs.org). Download the LTS version and follow the installer.
 
 ---
 

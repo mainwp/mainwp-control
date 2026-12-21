@@ -31,7 +31,7 @@ import {
   buildRetryPrompt,
 } from './tool-envelope.js';
 import {
-  type AbilitiesExecutor,
+  AbilitiesExecutor,
   type Ability,
   type ExecutionResult,
   abilitySupportsPreview,
@@ -46,7 +46,6 @@ import { abilityToTool } from './providers/provider.js';
 import { ContextWindow } from './context-window.js';
 import { logDestructiveActionSafe } from '../utils/audit-logger.js';
 import { getInputSanitizer } from '../validation/input-sanitizer.js';
-import { getSchemaValidator } from '../validation/schema-validator.js';
 import { SchemaValidationError } from '../utils/errors.js';
 import { stripControlChars } from '../utils/terminal-sanitizer.js';
 import { redactSensitiveKeys } from '../utils/redaction.js';
@@ -705,7 +704,8 @@ export class ChatEngine {
         tool: ability.name,
       };
     }
-    if (this.safetyController.requiresSafetyFlow(ability) && !abilitySupportsPreview(ability)) {
+    const requiresSafetyFlow = this.safetyController.requiresSafetyFlow(ability);
+    if (requiresSafetyFlow && !abilitySupportsPreview(ability)) {
       await logDestructiveActionSafe({
         abilityName: ability.name,
         userDecision: 'declined',
@@ -720,12 +720,9 @@ export class ChatEngine {
     }
     if (ability.input_schema) {
       try {
-        const validated = getSchemaValidator().validateOrThrow(
-          input,
-          ability.input_schema,
-          ability.name
+        input = AbilitiesExecutor.validateInput(
+          ability, input, requiresSafetyFlow ? { confirm: true } : undefined
         );
-        input = validated.coerced ?? input;
       } catch (error) {
         if (error instanceof SchemaValidationError) {
           const validationError: NonNullable<ExecutionResult['error']> = {
@@ -756,10 +753,7 @@ export class ChatEngine {
       }
     }
 
-    // Check if destructive
-    const classification = this.safetyController.classify(ability);
-
-    if (classification.requiresSafetyFlow) {
+    if (requiresSafetyFlow) {
       // SAFETY: Destructive actions always preview first
       // AI cannot skip this step
       return this.executeWithPreview(

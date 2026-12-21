@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- OS keychain support works with npm 12 using a prebuilt native module. Linux users who stored credentials with an earlier version need to run `mainwpcontrol login` once. The earlier entry stays in the system keyring: remove it with your keyring tool, or revoke that Application Password in your Dashboard.
+- Ability input validation uses the preview and confirmation values supplied by the CLI in both `abilities run` and chat.
+- The acceptance harness reads package metadata from npm 10, 11, and 12.
+- The workflow guides show how to preview updates on Dashboard 6.3 and later and give the correct partial-update exit code and minimum Node.js version.
+
 ## [2.0.0] - 2026-11-25
 
 ### Changed

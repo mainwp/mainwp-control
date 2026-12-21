@@ -221,6 +221,43 @@ describe('safety / destructive action handling', () => {
   });
 
   it.each([
+    ['boolean', { type: 'boolean' }, { confirm: false }],
+    ['true only', { const: true }, {}],
+  ])('uses the trusted control values when confirm is required (%s)', async (_label, confirm, previewConfirm) => {
+    await createConfig();
+    server.reset();
+    server.setAbilities([mockAbility({
+      name: 'required-confirm-v1',
+      destructive: true,
+      input_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['site_id', 'confirm'],
+        properties: { site_id: { type: 'integer' }, dry_run: { type: 'boolean' }, confirm },
+      },
+    })]);
+    server.setRunResponse('required-confirm-v1', abilityDryRunResponse([]));
+
+    const args = ['abilities', 'run', 'required-confirm-v1', '--json'];
+    const options = { xdgConfigHome: config.xdgHome, env: { MAINWP_APP_PASSWORD: 'test-pass' } };
+    const runInputs = () => server.getRecordedRequests().filter(r => r.path.endsWith('/run')).map(r => r.body);
+    const previewInput = { input: { site_id: 1, dry_run: true, ...previewConfirm } };
+
+    const preview = await runCLI([...args, '--input', '{"site_id":"1"}', '--dry-run'], options);
+    expect(preview.exitCode, preview.stdout + preview.stderr).toBe(0);
+    expect(runInputs()).toEqual([previewInput]);
+
+    const confirmed = await runCLI([
+      ...args, '--input', '{"site_id":"1","confirm":"ignored","dry_run":true,"user_confirmed":true}',
+      '--confirm', '--force',
+    ], options);
+    expect(confirmed.exitCode, confirmed.stdout + confirmed.stderr).toBe(0);
+    expect(runInputs()).toEqual([previewInput, previewInput, {
+      input: { site_id: 1, dry_run: false, confirm: true },
+    }]);
+  });
+
+  it.each([
     ['confirm beside pinned', { confirm: { type: 'boolean' }, confirm_first: { const: true } }, ['confirm_first']],
     ['two pinned', { confirm_first: { const: true }, confirm_second: { enum: [true] } }, ['confirm_first', 'confirm_second']],
     ['single pinned with dry_run', { confirm_first: { enum: [true] }, dry_run: { type: 'boolean' } }, ['confirm_first']],

@@ -166,10 +166,8 @@ export default class DoctorCommand extends BaseCommand {
         return {
           name: 'Keychain',
           status: 'warn',
-          message: 'OS keychain not available',
-          details:
-            'Credentials will use MAINWP_APP_PASSWORD environment variable. ' +
-            'Consider installing keytar for secure storage.',
+          message: 'OS keychain is not available',
+          details: 'Set MAINWP_APP_PASSWORD and MAINWP_DASHBOARD_URL to use environment credentials.',
         };
       }
 

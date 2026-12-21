@@ -8,20 +8,19 @@ mainwpcontrol doctor -v
 
 `doctor` checks your configuration, credentials, and Dashboard connectivity, and names the failing layer.
 
-## "keytar failed to build" or native module errors during install
+## OS keychain is not available
 
-Keytar (the keychain module) requires native C++ compilation on some platforms. Pre-built binaries cover macOS, Windows, and Linux (x64/arm64); elsewhere the build can fail. If it does:
+MainWP Control installs the native keychain module on supported platforms. On Linux, it also needs a running Secret Service such as GNOME Keyring. If you run the CLI without an OS keychain, use environment credentials:
 
-1. **Skip keytar and use environment variable auth.** `MAINWP_APP_PASSWORD` supplies the credential, but login still tries the keychain layer unless you disable it, so set both:
-   ```bash
-   export MAINWPCONTROL_NO_KEYTAR=1
-   export MAINWP_APP_PASSWORD='your-application-password'
-   export MAINWP_DASHBOARD_URL='https://dashboard.example.com'
-   mainwpcontrol login --url https://dashboard.example.com --username admin
-   mainwpcontrol abilities list
-   ```
-   `MAINWP_DASHBOARD_URL` is required alongside the password: the CLI releases the environment credential only to the Dashboard it names, and refuses when it is missing or points elsewhere.
-2. **Or install C++ build tools** (`gcc`, `g++`, `make`) and reinstall.
+```bash
+export MAINWPCONTROL_NO_KEYTAR=1
+export MAINWP_APP_PASSWORD='your-application-password'
+export MAINWP_DASHBOARD_URL='https://dashboard.example.com'
+mainwpcontrol login --url https://dashboard.example.com --username admin
+mainwpcontrol abilities list
+```
+
+`MAINWP_DASHBOARD_URL` is required alongside the password. The CLI sends the password only to the Dashboard named by that variable.
 
 ## "command not found" after install
 

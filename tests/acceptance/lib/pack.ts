@@ -5,18 +5,7 @@ import path from 'node:path';
 import type { Artifacts } from './artifacts.js';
 import type { CommandRunner } from './commands.js';
 import { startLocalDependencyRegistry } from './local-registry.js';
-
-interface NpmPackResult {
-  filename: string;
-  shasum: string;
-  integrity: string;
-}
-
-function parseNpmPackOutput(stdout: string): NpmPackResult[] {
-  const trimmed = stdout.trim();
-  const jsonStart = trimmed.lastIndexOf('\n[');
-  return JSON.parse(jsonStart === -1 ? trimmed : trimmed.slice(jsonStart + 1)) as NpmPackResult[];
-}
+import { parseNpmPackOutput } from './npm-pack-output.js';
 
 export interface PackChecks {
   requiredFilesPresent: boolean;

@@ -20,13 +20,13 @@ import {
 } from '../../output/formatter.js';
 import { InputError, MutualExclusionError, UnknownOutcomeError } from '../../utils/errors.js';
 import { getSafetyController, type PreviewResult } from '../../core/safety-controller.js';
-import { getSchemaValidator } from '../../validation/schema-validator.js';
 import { getInputSanitizer } from '../../validation/input-sanitizer.js';
 import { promptForConfirmation, isInteractive } from '../../utils/prompt.js';
 import { logDestructiveActionSafe } from '../../utils/audit-logger.js';
 import type { WatchResult } from '../../core/batch-manager.js';
 import { APIError } from '../../utils/errors.js';
 import {
+  AbilitiesExecutor,
   abilitySupportsPreview,
   pinnedConfirmationInputProperties,
   resolveConfirmationInputProperty,
@@ -111,7 +111,6 @@ export default class AbilitiesRun extends BaseCommand {
 
     const executor = await this.getExecutor();
     const safetyController = getSafetyController();
-    const schemaValidator = getSchemaValidator();
     const inputSanitizer = getInputSanitizer();
 
     // Get ability metadata
@@ -183,12 +182,6 @@ export default class AbilitiesRun extends BaseCommand {
       );
     }
 
-    // Domain confirm_* fields remain ordinary schema-validated input.
-    if (ability.input_schema) {
-      const validated = schemaValidator.validateOrThrow(input, ability.input_schema, ability.name);
-      input = validated.coerced ?? input;
-    }
-
     this.debugLog('Resolved ability execution', {
       abilityName: ability.name,
       dryRun,
@@ -214,11 +207,20 @@ export default class AbilitiesRun extends BaseCommand {
 
     // Determine execution path
     const shouldExecute = safetyController.shouldExecuteDirectly(ability, dryRun, confirm);
+    const preview = dryRun || !shouldExecute;
+    const confirmed = confirm && requiresSafetyFlow;
+    let executionOptions: { dryRun: true } | { confirm: true } | undefined;
+    if (preview) {
+      executionOptions = { dryRun: true };
+    } else if (confirmed) {
+      executionOptions = { confirm: true };
+    }
+    input = AbilitiesExecutor.validateInput(ability, input, executionOptions);
 
-    if (dryRun || !shouldExecute) {
+    if (preview) {
       // Preview mode — --dry-run always previews, regardless of ability classification
       await this.executePreview(ability, input);
-    } else if (confirm && safetyController.requiresSafetyFlow(ability)) {
+    } else if (confirmed) {
       // Destructive execution with confirmation
       await this.executeDestructive({
         ability,

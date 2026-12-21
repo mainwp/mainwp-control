@@ -35,7 +35,7 @@ Before you begin, make sure you have the following:
 
 - **MainWP Dashboard 6 or later**, installed and running on a WordPress site. This is the central hub that manages your connected sites.
 - **WordPress admin access** to your Dashboard site. You will need to create an Application Password for CLI authentication.
-- **Node.js 20 or later** installed on the machine that will run MainWP Control. This is the machine where the monitoring script will execute. It does not need to be the same server as your Dashboard.
+- **Node.js 20.18.1 or later** installed on the machine that will run MainWP Control. This is the machine where the monitoring script will execute. It does not need to be the same server as your Dashboard.
 - **A StatsD-compatible monitoring service** (Datadog Agent, Telegraf, Graphite, etc.) listening on UDP port 8125. If you use a different monitoring tool, the concepts are the same. You will need to adapt the "send" step for your tool's protocol.
 
 ---
@@ -64,7 +64,7 @@ Application Passwords are a WordPress feature that lets external tools (like Mai
 
 MainWP Control is a command-line tool distributed as an npm package. npm is the package manager that comes bundled with Node.js.
 
-**If you do not have Node.js installed:** Download and install Node.js 20 or later from [https://nodejs.org](https://nodejs.org). The LTS (Long Term Support) version is recommended. The installer includes npm automatically.
+**If you do not have Node.js installed:** Download and install Node.js 20.18.1 or later from [https://nodejs.org](https://nodejs.org). The LTS (Long Term Support) version is recommended. The installer includes npm automatically.
 
 ### Option A: Install globally (recommended)
 

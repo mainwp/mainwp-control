@@ -89,9 +89,10 @@ export class SchemaValidator {
   validateOrThrow(
     input: Record<string, unknown>,
     schema: Record<string, unknown>,
-    abilityName: string
+    abilityName: string,
+    cacheKey = abilityName
   ): ValidationResult {
-    const result = this.validate(input, schema, abilityName);
+    const result = this.validate(input, schema, cacheKey);
 
     if (!result.valid && result.errors) {
       const errorMessages = result.errors.map((e) => `${e.path}: ${e.message}`).join('; ');
