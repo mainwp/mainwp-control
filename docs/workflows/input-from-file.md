@@ -55,10 +55,10 @@ node --version
 You should see something like:
 
 ```
-v20.11.0
+v20.18.1
 ```
 
-If you get "command not found" or a version below 20, install Node.js from [https://nodejs.org](https://nodejs.org). Download the LTS version and follow the installer.
+If you get "command not found" or a version below 20.18.1, install Node.js from [https://nodejs.org](https://nodejs.org). Download the LTS version and follow the installer.
 
 ---
 

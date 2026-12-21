@@ -25,7 +25,7 @@ Both options follow the same pattern: preview what will change, apply the update
 
 Before starting, make sure you have:
 
-- **MainWP Dashboard 6 or later**, installed and running on a WordPress site you control. This is the central management hub that connects to your WordPress sites.
+- **MainWP Dashboard 6.4.2 or later**, installed and running on a WordPress site you control. This is the central management hub that connects to your WordPress sites.
 - **WordPress admin access** to the site where MainWP Dashboard is installed. You will need to create an Application Password for CLI authentication.
 - **Node.js 20.18.1 or later** on the machine where you will run MainWP Control. You can check your version with `node --version`. If you do not have Node.js, download it from [nodejs.org](https://nodejs.org).
 - **(For GitHub Actions only)** A GitHub repository where you can add a workflow file and secrets.
@@ -347,13 +347,18 @@ set -e
 # Step 1: Preview what will be updated (nothing changes yet)
 echo "Previewing pending updates..."
 PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
+if echo "$PREVIEW" | jq -e '(.data.data.errors // []) | length > 0' >/dev/null; then
+  echo "Preview reported errors"
+  echo "$PREVIEW" | jq '.data.data.errors'
+  exit 1
+fi
 
 # Step 2: Count the updates in the plan
 UPDATE_COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
 echo "$UPDATE_COUNT updates planned"
 
 if [ "$UPDATE_COUNT" -eq 0 ]; then
-  echo "Nothing to update"
+  echo "No eligible updates in the plan"
   exit 0
 fi
 
@@ -399,7 +404,7 @@ Expected output when no updates are pending:
 ```
 Previewing pending updates...
 0 updates planned
-Nothing to update
+No eligible updates in the plan
 ```
 
 ### Scheduling with Cron
@@ -527,6 +532,11 @@ jobs:
         id: preview
         run: |
           PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
+          if echo "$PREVIEW" | jq -e '(.data.data.errors // []) | length > 0' >/dev/null; then
+            echo "Preview reported errors"
+            echo "$PREVIEW" | jq '.data.data.errors'
+            exit 1
+          fi
           COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "### Preview: $COUNT updates planned" >> "$GITHUB_STEP_SUMMARY"
@@ -601,6 +611,11 @@ jobs:
         id: preview
         run: |
           PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
+          if echo "$PREVIEW" | jq -e '(.data.data.errors // []) | length > 0' >/dev/null; then
+            echo "Preview reported errors"
+            echo "$PREVIEW" | jq '.data.data.errors'
+            exit 1
+          fi
           COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "### Preview: $COUNT updates planned" >> "$GITHUB_STEP_SUMMARY"
@@ -651,7 +666,7 @@ Run the script and check the output:
 ```
 
 - If there are pending updates, you should see the preview count, a message that updates are being applied, and a final count of remaining updates.
-- If there are no pending updates, the script should exit cleanly with "Nothing to update."
+- If there are no pending updates, the script should exit cleanly with "No eligible updates in the plan."
 - If any command fails, `set -e` will stop the script and display the error. Run the failing command individually to investigate.
 
 ### GitHub Actions Version
