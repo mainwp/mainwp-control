@@ -209,9 +209,13 @@ export default class AbilitiesRun extends BaseCommand {
     const shouldExecute = safetyController.shouldExecuteDirectly(ability, dryRun, confirm);
     const preview = dryRun || !shouldExecute;
     const confirmed = confirm && requiresSafetyFlow;
-    input = AbilitiesExecutor.validateInput(
-      ability, input, preview ? { dryRun: true } : confirmed ? { confirm: true } : undefined
-    );
+    let executionOptions: { dryRun: true } | { confirm: true } | undefined;
+    if (preview) {
+      executionOptions = { dryRun: true };
+    } else if (confirmed) {
+      executionOptions = { confirm: true };
+    }
+    input = AbilitiesExecutor.validateInput(ability, input, executionOptions);
 
     if (preview) {
       // Preview mode — --dry-run always previews, regardless of ability classification
