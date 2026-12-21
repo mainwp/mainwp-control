@@ -27,7 +27,7 @@ Before starting, make sure you have:
 
 - **MainWP Dashboard 6 or later**, installed and running on a WordPress site you control. This is the central management hub that connects to your WordPress sites.
 - **WordPress admin access** to the site where MainWP Dashboard is installed. You will need to create an Application Password for CLI authentication.
-- **Node.js 20 or later** on the machine where you will run MainWP Control. You can check your version with `node --version`. If you do not have Node.js, download it from [nodejs.org](https://nodejs.org).
+- **Node.js 20.18.1 or later** on the machine where you will run MainWP Control. You can check your version with `node --version`. If you do not have Node.js, download it from [nodejs.org](https://nodejs.org).
 - **(For GitHub Actions only)** A GitHub repository where you can add a workflow file and secrets.
 
 ---
@@ -86,7 +86,7 @@ Expected output:
 
 You should see `@mainwp/control/` followed by a version number. As long as the output starts with `@mainwp/control/`, the installation is working.
 
-If you see `command not found`, make sure Node.js 20+ is installed and that your system PATH includes the npm global bin directory. Run `npm config get prefix` to find where npm installs global packages.
+If you see `command not found`, make sure Node.js 20.18.1 or later is installed and that your system PATH includes the npm global bin directory. Run `npm config get prefix` to find where npm installs global packages.
 
 ---
 
@@ -160,12 +160,17 @@ MainWP Control enforces this through four flags:
 
 The typical flow in any script is:
 
-1. List what is pending (e.g., `list-updates-v1`) to see what would change
+1. Preview the changes with `run-updates-v1 --dry-run`
 2. Check the results
 3. Run with `--confirm` to apply the changes (e.g., `run-updates-v1`)
 4. Verify the result
 
-> **Note:** Some destructive abilities (like `delete-site-v1`) support `--dry-run` for a server-side preview. For updates, use `list-updates-v1` to preview what is pending before applying with `run-updates-v1`.
+Dashboard 6.3 and later support `--dry-run` on update abilities. For example, preview plugin updates on one site with the following command.
+
+```bash
+mainwpcontrol abilities run update-site-plugins-v1 \
+  --input '{"site_id_or_domain": 1}' --dry-run --json
+```
 
 ---
 
@@ -240,65 +245,28 @@ The `data.data.total` field tells you how many updates are pending (the inner `d
 
 ### Step 5: Preview Pending Updates
 
-Now check what updates are available. `list-updates-v1` is a read-only ability. It shows you what is pending without changing anything:
+Preview the batch with the same inputs you will use to apply it.
 
 ```bash
-PREVIEW=$(mainwpcontrol abilities run list-updates-v1 --json)
+PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
 echo "$PREVIEW"
 ```
 
-The first line runs the command and stores its output in a variable called `PREVIEW`. A variable in bash is a named container that holds a value. Here it holds the JSON output so you can use it again without re-running the command. The second line prints the stored output to your terminal.
+Review the planned changes under `data.data.would_affect` and check `data.data.warnings` and `data.data.errors` before applying the batch.
 
-Expected output (abbreviated):
-
-```json
-{
-  "success": true,
-  "data": {
-    "mode": "execute",
-    "ability": "mainwp/list-updates-v1",
-    "success": true,
-    "data": {
-      "total": 12,
-      "summary": {
-        "core": 2,
-        "plugins": 8,
-        "themes": 2,
-        "translations": 0,
-        "total": 12
-      },
-      "updates": [
-        {
-          "site_id": 1,
-          "site_name": "Client Site A",
-          "type": "plugin",
-          "slug": "woocommerce",
-          "name": "WooCommerce",
-          "current_version": "8.5.1",
-          "new_version": "8.6.0"
-        }
-      ]
-    }
-  }
-}
-```
-
-This tells you exactly what updates are pending: which sites, which plugins/themes/core versions, and what version they will move to. Nothing has been changed.
-
-Next, extract the update count using `jq`. `jq` is a command-line tool for reading and manipulating JSON data. If you do not have it installed, you can install it with `brew install jq` on macOS or `sudo apt-get install jq` on Ubuntu/Debian:
+Extract the update count with `jq`. Install it with `brew install jq` on macOS or `sudo apt-get install jq` on Ubuntu/Debian.
 
 ```bash
-PREVIEW=$(mainwpcontrol abilities run list-updates-v1 --json)
-UPDATE_COUNT=$(echo "$PREVIEW" | jq '.data.data.total // 0')
-echo "$UPDATE_COUNT updates pending"
+UPDATE_COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
+echo "$UPDATE_COUNT updates planned"
 ```
 
-The `jq '.data.data.total // 0'` part reads the `total` field from inside the inner `data` object in the JSON. The `// 0` means "if that field does not exist or is null, use 0 instead." This prevents the script from breaking if the response format is unexpected.
+`jq -e` returns an error if the preview contains no numeric count.
 
 Expected output:
 
 ```
-12 updates pending
+12 updates planned
 ```
 
 ### Step 6: Apply Updates
@@ -378,11 +346,11 @@ set -e
 
 # Step 1: Preview what will be updated (nothing changes yet)
 echo "Previewing pending updates..."
-PREVIEW=$(mainwpcontrol abilities run list-updates-v1 --json)
+PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
 
-# Step 2: Check how many updates are pending
-UPDATE_COUNT=$(echo "$PREVIEW" | jq '.data.data.total // 0')
-echo "$UPDATE_COUNT updates pending"
+# Step 2: Count the updates in the plan
+UPDATE_COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
+echo "$UPDATE_COUNT updates planned"
 
 if [ "$UPDATE_COUNT" -eq 0 ]; then
   echo "Nothing to update"
@@ -400,8 +368,8 @@ echo "$REMAINING updates remaining after run"
 
 The script follows the same four-step flow you built piece by piece:
 
-1. **Preview:** List pending updates to see what would change
-2. **Check count:** Extract the number of pending updates; exit early if there are none
+1. **Preview:** Run the update ability with `--dry-run`
+2. **Check count:** Exit early if the plan includes no updates
 3. **Apply:** Run with `--confirm --force --wait` to apply all updates and wait for completion
 4. **Verify:** List updates again to confirm everything was applied
 
@@ -421,7 +389,7 @@ Expected output when updates are available:
 
 ```
 Previewing pending updates...
-12 updates pending
+12 updates planned
 Applying 12 updates...
 0 updates remaining after run
 ```
@@ -430,7 +398,7 @@ Expected output when no updates are pending:
 
 ```
 Previewing pending updates...
-0 updates pending
+0 updates planned
 Nothing to update
 ```
 
@@ -558,10 +526,10 @@ jobs:
       - name: Preview updates
         id: preview
         run: |
-          PREVIEW=$(mainwpcontrol abilities run list-updates-v1 --json)
-          COUNT=$(echo "$PREVIEW" | jq '.data.data.total // 0')
+          PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
+          COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
-          echo "### Preview: $COUNT updates pending" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Preview: $COUNT updates planned" >> "$GITHUB_STEP_SUMMARY"
 ```
 
 - `id: preview`: Gives this step a name so other steps can reference its outputs.
@@ -632,10 +600,10 @@ jobs:
       - name: Preview updates
         id: preview
         run: |
-          PREVIEW=$(mainwpcontrol abilities run list-updates-v1 --json)
-          COUNT=$(echo "$PREVIEW" | jq '.data.data.total // 0')
+          PREVIEW=$(mainwpcontrol abilities run run-updates-v1 --dry-run --json)
+          COUNT=$(echo "$PREVIEW" | jq -e '.data.data.count | numbers')
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
-          echo "### Preview: $COUNT updates pending" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Preview: $COUNT updates planned" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Apply updates
         if: steps.preview.outputs.count != '0'
@@ -719,7 +687,7 @@ Replace `<job-id>` with the job ID from the timeout output. This command connect
 
 ### Partial Update Failures
 
-Some individual updates may fail. For example, a plugin may be incompatible with the current WordPress version, or a site may be temporarily unreachable. The command still exits successfully (exit code 0) as long as the overall operation completed.
+Some individual updates may fail. For example, a plugin may be incompatible with the current WordPress version, or a site may be temporarily unreachable. When you use `--wait`, a failed or partially completed job exits with code 4.
 
 To see which updates failed, check the `results` array in the JSON output. Each entry includes a `status` field indicating whether that particular update succeeded or failed.
 

@@ -28,7 +28,7 @@ Before you start, make sure you have:
 |---|---|
 | **MainWP Dashboard 6 or later**, installed and running | MainWP Control communicates with the Dashboard REST API, which requires Dashboard 6+. |
 | **WordPress admin access** to your Dashboard site | You need to create an Application Password (explained below). |
-| **Node.js 20 or later** installed on your local machine | MainWP Control is a Node.js application. You only need Node.js locally for the initial verification steps; the GitHub Actions runner provides its own. |
+| **Node.js 20.18.1 or later** installed on your local machine | MainWP Control is a Node.js application. You only need Node.js locally for the initial verification steps; the GitHub Actions runner provides its own. |
 | **A GitHub repository** | Any repository works. The workflow does not need your application code, it only needs a place to live. You can use an existing repo or create a new empty one. |
 
 If you do not have Node.js installed, visit [https://nodejs.org](https://nodejs.org) and download the **LTS** version (20 or later). The installer handles everything.
@@ -91,7 +91,7 @@ Expected output:
 @mainwp/control/x.y.z darwin-arm64 node-vNN.NN.N
 ```
 
-You should see `@mainwp/control/` followed by a version number. If you see `command not found`, make sure Node.js 20+ is installed and try opening a new terminal window.
+You should see `@mainwp/control/` followed by a version number. If you see `command not found`, make sure Node.js 20.18.1 or later is installed and try opening a new terminal window.
 
 > **Windows PowerShell note:** PowerShell's quoting of inline JSON is unreliable and varies by version. When running `mainwpcontrol` locally with `--input`, use `--input-file params.json` instead. The GitHub Actions workflow runs on Linux, so this only affects local testing.
 

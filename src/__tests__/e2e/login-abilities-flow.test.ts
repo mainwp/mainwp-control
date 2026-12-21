@@ -87,16 +87,42 @@ vi.mock('../../core/http-client.js', () => ({
   })),
 }));
 
-// Mock keytar
-const mockKeytarSetPassword = vi.fn();
-const mockKeytarGetPassword = vi.fn();
-const mockKeytarDeletePassword = vi.fn();
+const mockKeychainSetPassword = vi.fn();
+const mockKeychainGetPassword = vi.fn();
+const mockKeychainDeletePassword = vi.fn();
 
-vi.mock('keytar', () => ({
-  setPassword: (...args: unknown[]) => mockKeytarSetPassword(...args),
-  getPassword: (...args: unknown[]) => mockKeytarGetPassword(...args),
-  deletePassword: (...args: unknown[]) => mockKeytarDeletePassword(...args),
-}));
+vi.mock('@napi-rs/keyring', () => {
+  class AsyncEntry {
+    constructor(private service: string, private profile: string) {}
+
+    static withTarget(_target: string, service: string, profile: string): AsyncEntry {
+      return new AsyncEntry(service, profile);
+    }
+
+    setPassword(payload: string) {
+      return mockKeychainSetPassword(this.service, this.profile, payload);
+    }
+
+    getPassword() {
+      return mockKeychainGetPassword(this.service, this.profile);
+    }
+
+    deletePassword() {
+      return mockKeychainDeletePassword(this.service, this.profile);
+    }
+
+    setSecret(payload: Uint8Array) {
+      return this.setPassword(Buffer.from(payload).toString('utf8'));
+    }
+
+    async getSecret() {
+      const payload = await this.getPassword();
+      return payload === null ? null : [...Buffer.from(payload, 'utf8')];
+    }
+  }
+
+  return { AsyncEntry };
+});
 
 // ============================================================================
 // Imports (after mocks)
@@ -119,11 +145,11 @@ describe('E2E: Login → Abilities Flow', () => {
   beforeEach(() => {
     setupE2ETest();
 
-    // Default: keytar available and working
+    // Default: the keychain is available and working.
     // Configure this before any Keychain usage in the test.
-    mockKeytarSetPassword.mockResolvedValue(undefined);
-    mockKeytarGetPassword.mockResolvedValue(null);
-    mockKeytarDeletePassword.mockResolvedValue(true);
+    mockKeychainSetPassword.mockResolvedValue(undefined);
+    mockKeychainGetPassword.mockResolvedValue(null);
+    mockKeychainDeletePassword.mockResolvedValue(true);
 
     // Create fresh instances for each test
     profileStore = new ProfileStore();
@@ -177,7 +203,7 @@ describe('E2E: Login → Abilities Flow', () => {
 
       await keychain.set('test-dashboard', password);
 
-      expect(mockKeytarSetPassword).toHaveBeenCalledWith(
+      expect(mockKeychainSetPassword).toHaveBeenCalledWith(
         'mainwpcontrol',
         'test-dashboard',
         password
@@ -198,11 +224,11 @@ describe('E2E: Login → Abilities Flow', () => {
 
     it('retrieves stored credentials from keychain', async () => {
       const password = 'stored-password';
-      mockKeytarGetPassword.mockResolvedValueOnce(password);
+      mockKeychainGetPassword.mockResolvedValueOnce(password);
 
       const retrieved = await keychain.get('test-dashboard');
 
-      expect(mockKeytarGetPassword).toHaveBeenCalledWith('mainwpcontrol', 'test-dashboard');
+      expect(mockKeychainGetPassword).toHaveBeenCalledWith('mainwpcontrol', 'test-dashboard');
       expect(retrieved).toBe(password);
     });
   });
@@ -221,7 +247,7 @@ describe('E2E: Login → Abilities Flow', () => {
         createMockProfile({ name: 'test-dashboard' }),
       ]);
       mockFsReadFile.mockResolvedValue(JSON.stringify(mockProfilesData));
-      mockKeytarGetPassword.mockResolvedValueOnce('test-password');
+      mockKeychainGetPassword.mockResolvedValueOnce('test-password');
 
       // Mock abilities endpoint
       const mockAbilities = [
@@ -364,25 +390,21 @@ describe('E2E: Login → Abilities Flow', () => {
       // Clear all mocks first to remove any queued responses from parent beforeEach
       vi.clearAllMocks();
 
-      // Make keytar throw (simulating unavailable keychain)
-      mockKeytarGetPassword.mockRejectedValue(new Error('Keychain not available'));
-      mockKeytarSetPassword.mockRejectedValue(new Error('Keychain not available'));
+      mockKeychainGetPassword.mockRejectedValue(new Error('Keychain not available'));
+      mockKeychainSetPassword.mockRejectedValue(new Error('Keychain not available'));
     });
 
     it('falls back to environment variable for password', async () => {
       setEnvVar('MAINWP_APP_PASSWORD', 'env-password');
 
-      // The keychain module caches keytar at module level
-      // We need to ensure the mock is set up to reject before this test
-      mockKeytarGetPassword.mockReset();
-      mockKeytarGetPassword.mockRejectedValue(new Error('Keychain not available'));
+      mockKeychainGetPassword.mockReset();
+      mockKeychainGetPassword.mockRejectedValue(new Error('Keychain not available'));
 
       // Create fresh keychain instance
       const testKeychain = new Keychain();
 
       const password = await testKeychain.get('any-profile');
 
-      // When keytar fails, it should fall back to env var
       expect(password).toBe('env-password');
     });
 
@@ -425,9 +447,8 @@ describe('E2E: Login → Abilities Flow', () => {
       vi.useRealTimers();
     });
 
-    it('set() returns failure when keytar hangs', async () => {
-      // Simulate a keytar call that never resolves (blocked on system dialog)
-      mockKeytarSetPassword.mockReturnValue(new Promise(() => {}));
+    it('set() returns failure when the keychain hangs', async () => {
+      mockKeychainSetPassword.mockReturnValue(new Promise(() => {}));
 
       const testKeychain = new Keychain();
       const resultPromise = testKeychain.set('test-profile', 'password');
@@ -440,9 +461,9 @@ describe('E2E: Login → Abilities Flow', () => {
       expect(result.error).toContain('timed out');
     });
 
-    it('get() falls back to env var when keytar hangs', async () => {
+    it('get() falls back to env var when the keychain hangs', async () => {
       setEnvVar('MAINWP_APP_PASSWORD', 'env-password');
-      mockKeytarGetPassword.mockReturnValue(new Promise(() => {}));
+      mockKeychainGetPassword.mockReturnValue(new Promise(() => {}));
 
       const testKeychain = new Keychain();
       const resultPromise = testKeychain.get('test-profile');
@@ -453,8 +474,8 @@ describe('E2E: Login → Abilities Flow', () => {
       expect(result).toBe('env-password');
     });
 
-    it('delete() reports failure when keytar hangs', async () => {
-      mockKeytarDeletePassword.mockReturnValue(new Promise(() => {}));
+    it('delete() reports failure when the keychain hangs', async () => {
+      mockKeychainDeletePassword.mockReturnValue(new Promise(() => {}));
 
       const testKeychain = new Keychain();
       const resultPromise = testKeychain.delete('test-profile');

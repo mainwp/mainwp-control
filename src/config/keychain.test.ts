@@ -1,21 +1,58 @@
 /**
  * Tests for keychain error handling
  *
- * Keytar is native code and can reject with non-Error values (null,
+ * The keychain uses native code and can reject with non-Error values (null,
  * undefined, strings). These tests pin the warn-and-continue behavior:
  * a bad rejection value must never crash delete() or set().
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Mock keytar so loadKeytar() picks up controllable functions
-vi.mock('keytar', () => ({
+const keychainMocks = vi.hoisted(() => ({
   setPassword: vi.fn(),
   getPassword: vi.fn(),
   deletePassword: vi.fn(),
+  target: vi.fn(),
+  setSecret: vi.fn(),
+  getSecret: vi.fn(),
 }));
 
-import * as keytar from 'keytar';
+vi.mock('@napi-rs/keyring', () => {
+  class AsyncEntry {
+    constructor(private service: string, private profile: string) {}
+
+    static withTarget(target: string, service: string, profile: string): AsyncEntry {
+      keychainMocks.target(target);
+      return new AsyncEntry(service, profile);
+    }
+
+    setPassword(payload: string) {
+      return keychainMocks.setPassword(this.service, this.profile, payload);
+    }
+
+    getPassword() {
+      return keychainMocks.getPassword(this.service, this.profile);
+    }
+
+    deletePassword() {
+      return keychainMocks.deletePassword(this.service, this.profile);
+    }
+
+    setSecret(payload: Uint8Array) {
+      keychainMocks.setSecret(payload);
+      return this.setPassword(Buffer.from(payload).toString('utf8'));
+    }
+
+    async getSecret() {
+      keychainMocks.getSecret();
+      const payload = await this.getPassword();
+      return payload === null ? null : [...Buffer.from(payload, 'utf8')];
+    }
+  }
+
+  return { AsyncEntry };
+});
+
 import {
   Keychain,
   canonicalDashboardIdentity,
@@ -39,8 +76,8 @@ describe('Keychain error normalization', () => {
     ['null', null, 'null'],
     ['undefined', undefined, 'undefined'],
     ['a string', 'keychain locked', 'keychain locked'],
-  ])('delete() reports failure without crashing when keytar rejects with %s', async (_label, rejection, expected) => {
-    vi.mocked(keytar.deletePassword).mockRejectedValue(rejection);
+  ])('delete() reports failure without crashing when the keychain rejects with %s', async (_label, rejection, expected) => {
+    keychainMocks.deletePassword.mockRejectedValue(rejection);
 
     await expect(new Keychain().delete('default')).resolves.toEqual({
       deleted: false,
@@ -49,8 +86,8 @@ describe('Keychain error normalization', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('delete() reports the message when keytar rejects with an Error', async () => {
-    vi.mocked(keytar.deletePassword).mockRejectedValue(new Error('access denied'));
+  it('delete() reports the message when the keychain rejects with an Error', async () => {
+    keychainMocks.deletePassword.mockRejectedValue(new Error('access denied'));
 
     await expect(new Keychain().delete('default')).resolves.toEqual({
       deleted: false,
@@ -59,7 +96,7 @@ describe('Keychain error normalization', () => {
   });
 
   it('delete() marks a missing credential as notFound, not a failure', async () => {
-    vi.mocked(keytar.deletePassword).mockResolvedValue(false);
+    keychainMocks.deletePassword.mockResolvedValue(false);
 
     await expect(new Keychain().delete('default')).resolves.toEqual({
       deleted: false,
@@ -69,7 +106,7 @@ describe('Keychain error normalization', () => {
   });
 
   it('getStored() ignores MAINWP_APP_PASSWORD while get() falls back to it', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue(null);
+    keychainMocks.getPassword.mockResolvedValue(null);
     vi.stubEnv('MAINWP_APP_PASSWORD', 'env-secret');
 
     const keychain = new Keychain();
@@ -80,7 +117,7 @@ describe('Keychain error normalization', () => {
   });
 
   it('getStored() reports a read error distinctly from not-found', async () => {
-    vi.mocked(keytar.getPassword).mockRejectedValue(new Error('keychain locked'));
+    keychainMocks.getPassword.mockRejectedValue(new Error('keychain locked'));
 
     await expect(new Keychain().getStored('default')).resolves.toEqual({
       status: 'error',
@@ -89,7 +126,7 @@ describe('Keychain error normalization', () => {
   });
 
   it('getStored() returns the persisted credential when present', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue('stored-secret');
+    keychainMocks.getPassword.mockResolvedValue('stored-secret');
 
     await expect(new Keychain().getStored('default')).resolves.toEqual({
       status: 'found',
@@ -97,8 +134,8 @@ describe('Keychain error normalization', () => {
     });
   });
 
-  it('delete() redacts paths and bounds keytar errors', async () => {
-    vi.mocked(keytar.deletePassword).mockRejectedValue(
+  it('delete() redacts paths and bounds keychain errors', async () => {
+    keychainMocks.deletePassword.mockRejectedValue(
       new Error(`/Users/tester/.config/mainwpcontrol ${'x'.repeat(1000)}`),
     );
 
@@ -109,7 +146,7 @@ describe('Keychain error normalization', () => {
     expect(result.error?.length).toBeLessThanOrEqual(500);
   });
 
-  it('delete() reports failure when keytar is unavailable', async () => {
+  it('delete() reports failure when the keychain is unavailable', async () => {
     vi.resetModules();
     process.env['MAINWPCONTROL_NO_KEYTAR'] = '1';
 
@@ -117,12 +154,12 @@ describe('Keychain error normalization', () => {
 
     await expect(new FreshKeychain().delete('default')).resolves.toEqual({
       deleted: false,
-      error: 'Keychain (keytar) is not available',
+      error: 'OS keychain is not available',
     });
   });
 
-  it('set() redacts paths and bounds keytar errors', async () => {
-    vi.mocked(keytar.setPassword).mockRejectedValue(
+  it('set() redacts paths and bounds keychain errors', async () => {
+    keychainMocks.setPassword.mockRejectedValue(
       new Error(`/Users/tester/.config/mainwpcontrol ${'x'.repeat(1000)}`),
     );
 
@@ -133,8 +170,8 @@ describe('Keychain error normalization', () => {
     expect(result.error?.length).toBeLessThanOrEqual(500);
   });
 
-  it('set() returns a failure result when keytar rejects with a non-Error', async () => {
-    vi.mocked(keytar.setPassword).mockRejectedValue(null);
+  it('set() returns a failure result when the keychain rejects with a non-Error', async () => {
+    keychainMocks.setPassword.mockRejectedValue(null);
 
     const result = await new Keychain().set('default', 'secret');
 
@@ -149,6 +186,32 @@ describe('Keychain identity binding', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('uses the existing Windows target and UTF-8 payload', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const dashboard = 'https://dash.example.com';
+    const payload = JSON.stringify({ v: 1, password: 'synthetic-password', identity: dashboard });
+    keychainMocks.setPassword.mockResolvedValue(undefined);
+    keychainMocks.getPassword.mockResolvedValue(payload);
+    keychainMocks.deletePassword.mockResolvedValue(true);
+
+    try {
+      const keychain = new Keychain();
+      await expect(keychain.set('windows-test', 'synthetic-password', dashboard))
+        .resolves.toEqual({ stored: true, location: 'keychain' });
+      await expect(keychain.get('windows-test', dashboard)).resolves.toBe('synthetic-password');
+      await expect(keychain.delete('windows-test')).resolves.toEqual({ deleted: true });
+
+      expect(keychainMocks.target.mock.calls).toEqual([
+        ['mainwpcontrol/windows-test'], ['mainwpcontrol/windows-test'], ['mainwpcontrol/windows-test'],
+      ]);
+      expect(keychainMocks.setSecret).toHaveBeenCalledWith(Buffer.from(payload, 'utf8'));
+      expect(keychainMocks.getSecret).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
   });
 
   describe('canonicalDashboardIdentity', () => {
@@ -178,11 +241,11 @@ describe('Keychain identity binding', () => {
   });
 
   it('set() with a dashboardUrl stores a v1 JSON envelope', async () => {
-    vi.mocked(keytar.setPassword).mockResolvedValue(undefined);
+    keychainMocks.setPassword.mockResolvedValue(undefined);
 
     await new Keychain().set('default', 'pw', 'https://dash.example.com');
 
-    const [, , payload] = vi.mocked(keytar.setPassword).mock.calls[0]!;
+    const [, , payload] = keychainMocks.setPassword.mock.calls[0]!;
     expect(JSON.parse(payload)).toEqual({
       v: 1,
       password: 'pw',
@@ -191,16 +254,16 @@ describe('Keychain identity binding', () => {
   });
 
   it('set() without a dashboardUrl stores the raw string verbatim (rollback path)', async () => {
-    vi.mocked(keytar.setPassword).mockResolvedValue(undefined);
+    keychainMocks.setPassword.mockResolvedValue(undefined);
 
     await new Keychain().set('default', 'pw');
 
-    const [, , payload] = vi.mocked(keytar.setPassword).mock.calls[0]!;
+    const [, , payload] = keychainMocks.setPassword.mock.calls[0]!;
     expect(payload).toBe('pw');
   });
 
   it('get() with a matching expectedDashboardUrl returns the inner password', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue(
+    keychainMocks.getPassword.mockResolvedValue(
       JSON.stringify({ v: 1, password: 'pw', identity: 'https://dash.example.com' })
     );
 
@@ -210,7 +273,7 @@ describe('Keychain identity binding', () => {
   });
 
   it('get() throws AuthError mentioning both identities when the expected URL changed', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue(
+    keychainMocks.getPassword.mockResolvedValue(
       JSON.stringify({ v: 1, password: 'pw', identity: 'https://old.example.com' })
     );
 
@@ -231,7 +294,7 @@ describe('Keychain identity binding', () => {
   });
 
   it('getOrThrow() throws AuthError mentioning both identities when the expected URL changed', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue(
+    keychainMocks.getPassword.mockResolvedValue(
       JSON.stringify({ v: 1, password: 'pw', identity: 'https://old.example.com' })
     );
 
@@ -252,8 +315,8 @@ describe('Keychain identity binding', () => {
   });
 
   it('get() refuses a legacy unbound entry for an authenticated request', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue('abcd efgh');
-    vi.mocked(keytar.setPassword).mockResolvedValue(undefined);
+    keychainMocks.getPassword.mockResolvedValue('abcd efgh');
+    keychainMocks.setPassword.mockResolvedValue(undefined);
 
     // An unbound password cannot be safely bound to whatever URL the profile
     // currently holds — the fix is a one-time re-login, never auto-binding.
@@ -265,20 +328,20 @@ describe('Keychain identity binding', () => {
     ).rejects.toMatchObject({
       hint: expect.stringContaining('login'),
     });
-    expect(vi.mocked(keytar.setPassword)).not.toHaveBeenCalled();
+    expect(keychainMocks.setPassword).not.toHaveBeenCalled();
   });
 
   it('get() without an expectedDashboardUrl still reads a legacy entry (display paths)', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue('abcd efgh');
-    vi.mocked(keytar.setPassword).mockResolvedValue(undefined);
+    keychainMocks.getPassword.mockResolvedValue('abcd efgh');
+    keychainMocks.setPassword.mockResolvedValue(undefined);
 
     await expect(new Keychain().get('default')).resolves.toBe('abcd efgh');
-    expect(vi.mocked(keytar.setPassword)).not.toHaveBeenCalled();
+    expect(keychainMocks.setPassword).not.toHaveBeenCalled();
   });
 
   describe('env-var credential identity binding', () => {
     beforeEach(() => {
-      vi.mocked(keytar.getPassword).mockResolvedValue(null);
+      keychainMocks.getPassword.mockResolvedValue(null);
     });
 
     afterEach(() => {
@@ -374,7 +437,7 @@ describe('Keychain identity binding', () => {
   });
 
   it('get() treats a "{"-prefixed non-envelope payload as a legacy raw password', async () => {
-    vi.mocked(keytar.getPassword).mockResolvedValue('{not valid json');
+    keychainMocks.getPassword.mockResolvedValue('{not valid json');
 
     // Legacy semantics apply: readable without a URL, refused with one.
     await expect(new Keychain().get('default')).resolves.toBe('{not valid json');

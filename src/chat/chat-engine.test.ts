@@ -886,6 +886,33 @@ describe('ChatEngine', () => {
       expect(engine.hasPendingPreview()).toBe(true);
     });
 
+    it('previews and confirms an ability whose schema requires confirm', async () => {
+      const ability = createTestAbility('required-confirm-v1', { destructive: true }, {
+        type: 'object', additionalProperties: false, required: ['site_id', 'confirm'],
+        properties: {
+          site_id: { type: 'integer' }, dry_run: { type: 'boolean' }, confirm: { type: 'boolean' },
+        },
+      });
+      const { engine, mockExecutor } = createTestEngine({
+        provider: createMockProvider([
+          createToolCallResponse(ability.name, {
+            site_id: '1', dry_run: false, confirm: 'ignored', user_confirmed: true,
+          }),
+          createAnswerResponse('The request could not run.'),
+        ]),
+        abilities: [ability],
+        executeHandler: (_name, _input, options) => options?.dryRun
+          ? createPreviewResult([]) : createSuccessResult({ changed: true }),
+      });
+      const proposed = await engine.sendMessage('Run required confirmation ability');
+      expect(proposed[0]).toMatchObject({ type: 'preview', requiresApproval: true });
+      expect(mockExecutor.execute.mock.calls).toEqual([[ability.name, { site_id: 1 }, { dryRun: true }]]);
+
+      const approved = await engine.sendMessage('yes');
+      expect(approved[0]).toMatchObject({ type: 'tool_result', result: { success: true } });
+      expect(mockExecutor.execute).toHaveBeenLastCalledWith(ability.name, { site_id: 1 }, { confirm: true });
+    });
+
     it('refuses a schema-named confirmation ability without a dry_run contract', async () => {
       const ability = createTestAbility(
         'set-dashboard-ip-restrictions-v1',

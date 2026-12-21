@@ -4,7 +4,7 @@
  * Secure credential storage with environment variable fallback.
  *
  * Fallback chain:
- * 1. OS keychain (via keytar)
+ * 1. OS keychain
  * 2. Environment variable: MAINWP_APP_PASSWORD
  * 3. Error if neither available
  */
@@ -33,16 +33,15 @@ const ENV_VAR = 'MAINWP_APP_PASSWORD';
 const ENV_URL_VAR = 'MAINWP_DASHBOARD_URL';
 
 /**
- * Timeout for keytar operations (ms). If macOS shows a blocking keychain
+ * Timeout for native keychain operations (ms). If macOS shows a blocking keychain
  * dialog, this prevents the CLI from hanging indefinitely.
  */
-const KEYTAR_TIMEOUT_MS = 5_000;
+const KEYCHAIN_TIMEOUT_MS = 5_000;
 const MAX_KEYCHAIN_ERROR_LENGTH = 500;
+const KEYCHAIN_UNAVAILABLE = 'OS keychain is not available';
 
 /**
- * Keytar is native code and can reject with non-Error values; a blind
- * `(error as Error).message` throws on null/undefined and turns a
- * warn-and-continue path into a crash.
+ * Native code can reject with non-Error values.
  */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -67,53 +66,25 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/**
- * Keytar module (lazy loaded)
- */
-let keytar: typeof import('keytar') | null = null;
-let keytarAvailable: boolean | null = null;
+type AsyncEntryConstructor = typeof import('@napi-rs/keyring').AsyncEntry;
+let entryConstructor: Promise<AsyncEntryConstructor | null> | undefined;
 
-/**
- * Try to load keytar
- */
-async function loadKeytar(): Promise<typeof import('keytar') | null> {
-  if (keytar !== null) {
-    return keytar;
+function loadAsyncEntry(): Promise<AsyncEntryConstructor | null> {
+  entryConstructor ??= process.env['MAINWPCONTROL_NO_KEYTAR'] === '1'
+    ? Promise.resolve(null)
+    : import('@napi-rs/keyring').then(({ AsyncEntry }) =>
+      typeof AsyncEntry === 'function' ? AsyncEntry : null
+    ).catch(() => null);
+  return entryConstructor;
+}
+
+function openEntry(AsyncEntry: AsyncEntryConstructor, profileName: string): InstanceType<AsyncEntryConstructor> {
+  if (process.platform === 'win32') {
+    // Keep the target name used by existing Windows credentials.
+    return AsyncEntry.withTarget(`${SERVICE_NAME}/${profileName}`, SERVICE_NAME, profileName);
   }
-
-  if (keytarAvailable === false) {
-    return null;
-  }
-
-  // Allow explicit opt-out for CI/containers where native keychain is unavailable
-  if (process.env['MAINWPCONTROL_NO_KEYTAR'] === '1') {
-    keytarAvailable = false;
-    return null;
-  }
-
-  try {
-    const mod: unknown = await import('keytar');
-    // CJS/ESM interop: on newer Node versions, CJS exports are nested under .default.
-    // Check for the expected API on mod first; only touch .default if needed
-    // (mocked modules can throw on access of an export they don't define).
-    const direct = mod as typeof import('keytar');
-    if (typeof direct.setPassword === 'function') {
-      keytar = direct;
-    } else {
-      const unwrapped = (mod as { default?: typeof import('keytar') }).default;
-      keytar = typeof unwrapped?.setPassword === 'function' ? unwrapped : null;
-    }
-
-    if (!keytar) {
-      keytarAvailable = false;
-      return null;
-    }
-    keytarAvailable = true;
-    return keytar;
-  } catch {
-    keytarAvailable = false;
-    return null;
-  }
+  // Keep Linux credentials in Secret Service across login sessions.
+  return new AsyncEntry(SERVICE_NAME, profileName, { linux: { store: 'secret-service' } });
 }
 
 /**
@@ -272,8 +243,7 @@ export class Keychain {
    * Check if keychain is available
    */
   async isAvailable(): Promise<boolean> {
-    const kt = await loadKeytar();
-    return kt !== null;
+    return (await loadAsyncEntry()) !== null;
   }
 
   /**
@@ -292,12 +262,17 @@ export class Keychain {
     password: string,
     dashboardUrl?: string
   ): Promise<KeychainSetResult> {
-    const kt = await loadKeytar();
+    const AsyncEntry = await loadAsyncEntry();
     const payload = dashboardUrl ? encodeCredential(password, dashboardUrl) : password;
 
-    if (kt) {
+    if (AsyncEntry) {
       try {
-        await withTimeout(kt.setPassword(SERVICE_NAME, profileName, payload), KEYTAR_TIMEOUT_MS);
+        const entry = openEntry(AsyncEntry, profileName);
+        // Existing Windows credentials store the payload as UTF-8 bytes.
+        const write = process.platform === 'win32'
+          ? entry.setSecret(Buffer.from(payload, 'utf8'))
+          : entry.setPassword(payload);
+        await withTimeout(write, KEYCHAIN_TIMEOUT_MS);
         return { stored: true, location: 'keychain' };
       } catch (error) {
         return {
@@ -311,7 +286,7 @@ export class Keychain {
     return {
       stored: false,
       location: 'none',
-      error: 'Keychain (keytar) is not available',
+      error: KEYCHAIN_UNAVAILABLE,
     };
   }
 
@@ -319,18 +294,22 @@ export class Keychain {
    * Read the persisted keychain credential only — no MAINWP_APP_PASSWORD
    * fallback (the env var must never masquerade as a stored credential).
    *
-   * An unavailable keytar reads as not-found: nothing can be stored or
-   * deleted through it either, so no overwrite/rollback hazard exists.
+   * Report not-found when the native module is unavailable.
+   * Storage and deletion are also unavailable in this state.
    */
   async getStored(profileName: string): Promise<KeychainReadResult> {
-    const kt = await loadKeytar();
+    const AsyncEntry = await loadAsyncEntry();
 
-    if (!kt) {
+    if (!AsyncEntry) {
       return { status: 'not-found' };
     }
 
     try {
-      const password = await withTimeout(kt.getPassword(SERVICE_NAME, profileName), KEYTAR_TIMEOUT_MS);
+      const entry = openEntry(AsyncEntry, profileName);
+      const read = process.platform === 'win32'
+        ? entry.getSecret().then(bytes => bytes === null ? null : Buffer.from(bytes).toString('utf8'))
+        : entry.getPassword();
+      const password = await withTimeout(read, KEYCHAIN_TIMEOUT_MS);
       return password ? { status: 'found', password } : { status: 'not-found' };
     } catch (error) {
       return { status: 'error', error: sanitizeKeychainError(error) };
@@ -338,9 +317,8 @@ export class Keychain {
   }
 
   /**
-   * Retrieve a credential for authentication: keytar first, then the
-   * MAINWP_APP_PASSWORD environment variable. Keytar read errors fall
-   * through to the env var.
+   * Read the credential from the OS keychain first.
+   * Fall back to MAINWP_APP_PASSWORD when the keychain read fails or finds no entry.
    *
    * When `expectedDashboardUrl` is provided and the stored credential is
    * identity-bound, a mismatch throws instead of releasing the password —
@@ -404,13 +382,13 @@ export class Keychain {
    * Delete a credential
    */
   async delete(profileName: string): Promise<KeychainDeleteResult> {
-    const kt = await loadKeytar();
+    const AsyncEntry = await loadAsyncEntry();
 
-    if (kt) {
+    if (AsyncEntry) {
       try {
         const deleted = await withTimeout(
-          kt.deletePassword(SERVICE_NAME, profileName),
-          KEYTAR_TIMEOUT_MS,
+          openEntry(AsyncEntry, profileName).deletePassword(),
+          KEYCHAIN_TIMEOUT_MS,
         );
         return deleted
           ? { deleted: true }
@@ -425,7 +403,7 @@ export class Keychain {
 
     return {
       deleted: false,
-      error: 'Keychain (keytar) is not available',
+      error: KEYCHAIN_UNAVAILABLE,
     };
   }
 

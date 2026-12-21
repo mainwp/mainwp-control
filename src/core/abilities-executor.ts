@@ -5,9 +5,11 @@
  * INVARIANT: Both commands and chat route through this module.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { HttpClient, type HttpClientConfig, createHttpClient } from './http-client.js';
 import { APIError, InputError } from '../utils/errors.js';
 import { getInputSanitizer } from '../validation/input-sanitizer.js';
+import { getSchemaValidator } from '../validation/schema-validator.js';
 import { isKnownDestructiveName } from './safety-controller.js';
 import { validateJobId } from './job-id.js';
 
@@ -193,6 +195,45 @@ export class AbilitiesExecutor {
     return this.abilitiesCache?.get(this.normalizeName(name));
   }
 
+  static validateInput(
+    ability: Ability,
+    input: Record<string, unknown>,
+    options?: ExecutionOptions
+  ): Record<string, unknown> {
+    const schema = ability.input_schema;
+    if (!schema) return input;
+    const properties = schema['properties'];
+
+    const validate = (candidate: Record<string, unknown>, mode?: ExecutionOptions) => {
+      const params = AbilitiesExecutor.buildEffectiveParams(candidate, mode, ability);
+      // Older abilities accept transport controls that discovery omits.
+      for (const control of ['dry_run', 'confirm']) {
+        if (properties === null || typeof properties !== 'object' || !Object.hasOwn(properties, control)) {
+          delete params[control];
+        }
+      }
+
+      const required = schema['required'];
+      const omitPreviewConfirm = mode?.dryRun && !Object.hasOwn(params, 'confirm') &&
+        Array.isArray(required) && required.includes('confirm');
+      const validationSchema = omitPreviewConfirm
+        ? { ...schema, required: required.filter(field => field !== 'confirm') }
+        : schema;
+      const cacheKey = omitPreviewConfirm ? `${ability.name}:preview` : ability.name;
+      const validated = getSchemaValidator().validateOrThrow(params, validationSchema, ability.name, cacheKey);
+      return AbilitiesExecutor.buildEffectiveParams(validated.coerced ?? params, undefined, ability);
+    };
+
+    const normalized = validate(input, options);
+    if (options?.confirm) {
+      const preview = validate(normalized, { dryRun: true });
+      if (!isDeepStrictEqual(preview, normalized)) {
+        throw new InputError(`Ability "${ability.name}" requires different input for preview and confirmation.`);
+      }
+    }
+    return normalized;
+  }
+
   /**
    * Execute an ability
    *
@@ -220,7 +261,7 @@ export class AbilitiesExecutor {
 
     // Merge execution options into user input — the single place control
     // flags are applied. Both request paths below format this same output.
-    const params = this.buildEffectiveParams(input, options, ability);
+    const params = AbilitiesExecutor.buildEffectiveParams(input, options, ability);
 
     // Determine HTTP method based on annotations
     const method = this.getHttpMethod(ability, options);
@@ -422,7 +463,7 @@ export class AbilitiesExecutor {
    * set exclusively by execution options (CLI flags or the safety flow) —
    * preserve this strip exactly, do not weaken it.
    */
-  private buildEffectiveParams(
+  private static buildEffectiveParams(
     input: Record<string, unknown>,
     options?: ExecutionOptions,
     ability?: Ability

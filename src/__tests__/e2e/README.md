@@ -60,7 +60,7 @@ E2E tests mock at the external boundary layer:
 ┌─────────────────────────────────────────────────┐
 │              External Boundaries                 │
 │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌────────┐ │
-│  │ HTTP    │ │ File    │ │ Keytar  │ │Readline│ │
+│  │ HTTP    │ │ File    │ │Keychain │ │Readline│ │
 │  │ Client  │ │ System  │ │         │ │        │ │
 │  │ (mock)  │ │ (mock)  │ │ (mock)  │ │ (mock) │ │
 │  └─────────┘ └─────────┘ └─────────┘ └────────┘ │
@@ -83,15 +83,11 @@ vi.mock('node:fs', () => ({
   },
 }));
 
-vi.mock('keytar', () => ({
-  setPassword: vi.fn(),
-  getPassword: vi.fn(),
-  deletePassword: vi.fn(),
-}));
-
 // Now import the modules under test
 import { ProfileStore } from '../../../config/profile-store.js';
 ```
+
+See `login-abilities-flow.test.ts` for the native keychain mock.
 
 ## Singleton Management
 
