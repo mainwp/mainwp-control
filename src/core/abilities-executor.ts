@@ -5,7 +5,6 @@
  * INVARIANT: Both commands and chat route through this module.
  */
 
-import { isDeepStrictEqual } from 'node:util';
 import { HttpClient, type HttpClientConfig, createHttpClient } from './http-client.js';
 import { APIError, InputError } from '../utils/errors.js';
 import { getInputSanitizer } from '../validation/input-sanitizer.js';
@@ -204,34 +203,23 @@ export class AbilitiesExecutor {
     if (!schema) return input;
     const properties = schema['properties'];
 
-    const validate = (candidate: Record<string, unknown>, mode?: ExecutionOptions) => {
-      const params = AbilitiesExecutor.buildEffectiveParams(candidate, mode, ability);
-      // Older abilities accept transport controls that discovery omits.
-      for (const control of ['dry_run', 'confirm']) {
-        if (properties === null || typeof properties !== 'object' || !Object.hasOwn(properties, control)) {
-          delete params[control];
-        }
-      }
-
-      const required = schema['required'];
-      const omitPreviewConfirm = mode?.dryRun && !Object.hasOwn(params, 'confirm') &&
-        Array.isArray(required) && required.includes('confirm');
-      const validationSchema = omitPreviewConfirm
-        ? { ...schema, required: required.filter(field => field !== 'confirm') }
-        : schema;
-      const cacheKey = omitPreviewConfirm ? `${ability.name}:preview` : ability.name;
-      const validated = getSchemaValidator().validateOrThrow(params, validationSchema, ability.name, cacheKey);
-      return AbilitiesExecutor.buildEffectiveParams(validated.coerced ?? params, undefined, ability);
-    };
-
-    const normalized = validate(input, options);
-    if (options?.confirm) {
-      const preview = validate(normalized, { dryRun: true });
-      if (!isDeepStrictEqual(preview, normalized)) {
-        throw new InputError(`Ability "${ability.name}" requires different input for preview and confirmation.`);
+    const params = AbilitiesExecutor.buildEffectiveParams(input, options, ability);
+    // Older abilities accept transport controls that discovery omits.
+    for (const control of ['dry_run', 'confirm']) {
+      if (properties === null || typeof properties !== 'object' || !Object.hasOwn(properties, control)) {
+        delete params[control];
       }
     }
-    return normalized;
+
+    const required = schema['required'];
+    const omitPreviewConfirm = options?.dryRun && !Object.hasOwn(params, 'confirm') &&
+      Array.isArray(required) && required.includes('confirm');
+    const validationSchema = omitPreviewConfirm
+      ? { ...schema, required: required.filter(field => field !== 'confirm') }
+      : schema;
+    const cacheKey = omitPreviewConfirm ? `${ability.name}:preview` : ability.name;
+    const validated = getSchemaValidator().validateOrThrow(params, validationSchema, ability.name, cacheKey);
+    return AbilitiesExecutor.buildEffectiveParams(validated.coerced ?? params, undefined, ability);
   }
 
   /**
