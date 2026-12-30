@@ -25,6 +25,8 @@ Set one API key to enable chat. With multiple keys set, the provider is auto-det
 
 `MAINWP_LLM_API_KEY` works as a generic key for whichever provider is selected. Pick a model with `MAINWP_LLM_MODEL` or `--model`. Persistent defaults (`llmProvider`, `chatContextMessages`) go in `~/.config/mainwpcontrol/settings.json`; see [Configuration](configuration.md#settings-file).
 
+OpenAI chat uses `gpt-6-luna` by default. If you use `--base-url` for a custom endpoint, choose a model that endpoint serves.
+
 ## Flags
 
 | Flag | Description |

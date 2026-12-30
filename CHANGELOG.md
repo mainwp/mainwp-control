@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ability input validation uses the preview and confirmation values supplied by the CLI in both `abilities run` and chat.
 - The acceptance harness reads package metadata from npm 10, 11, and 12.
 - The workflow guides show how to preview updates on Dashboard 6.3 and later and give the correct partial-update exit code and minimum Node.js version.
+- OpenAI chat now defaults to `gpt-6-luna` ahead of the January 14, 2027 shutdown of `gpt-4o-mini`. Use `--model` or `MAINWP_LLM_MODEL` to choose another model. If OpenAI returns a 404 for a retired model, chat names the model and explains how to change it.
 
 ## [2.0.0] - 2026-11-25
 
