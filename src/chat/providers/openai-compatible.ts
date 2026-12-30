@@ -149,6 +149,13 @@ export abstract class OpenAICompatibleProvider implements LLMProvider {
     return this.defaultModel;
   }
 
+  protected adjustRequestBody(
+    body: Record<string, unknown>,
+    _model: string
+  ): Record<string, unknown> {
+    return body;
+  }
+
   async chat(messages: Message[], options?: ChatOptions): Promise<LLMResponse> {
     const model = options?.model ?? this.defaultModel;
     const apiMessages = this.convertMessages(messages);
@@ -177,7 +184,7 @@ export abstract class OpenAICompatibleProvider implements LLMProvider {
 
     const response = await this.makeRequest<OpenAICompatibleResponse>(
       '/chat/completions',
-      requestBody,
+      this.adjustRequestBody(requestBody, model),
       options?.signal
     );
 
@@ -226,7 +233,7 @@ export abstract class OpenAICompatibleProvider implements LLMProvider {
     for await (const data of readSSEStream({
       url: `${this.baseUrl}/chat/completions`,
       headers: this.getHeaders(),
-      body: requestBody,
+      body: this.adjustRequestBody(requestBody, model),
       signal: options?.signal,
       providerName: this.name,
     })) {

@@ -93,7 +93,7 @@ export default class ChatCommand extends BaseCommand {
       description: 'Use OpenAI provider',
     },
     {
-      command: '<%= config.bin %> --model gpt-4o',
+      command: '<%= config.bin %> --model gpt-6-luna',
       description: 'Use specific model',
     },
     {
